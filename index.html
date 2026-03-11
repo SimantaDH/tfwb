@@ -1,0 +1,999 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>India Fish Deep Map</title>
+
+  <script src="https://cesium.com/downloads/cesiumjs/releases/1.139.1/Build/Cesium/Cesium.js"></script>
+  <link
+    href="https://cesium.com/downloads/cesiumjs/releases/1.139.1/Build/Cesium/Widgets/widgets.css"
+    rel="stylesheet"
+  />
+
+  <style>
+    html, body, #cesiumContainer {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+    }
+  </style>
+</head>
+<body>
+  <div id="cesiumContainer"></div>
+
+  <script>
+    const viewer = new Cesium.Viewer("cesiumContainer", {
+  animation: false,
+  timeline: false,
+  baseLayerPicker: true
+});
+
+// ======================================================
+// 1) INDIA START VIEW
+// ======================================================
+function flyToIndia() {
+  viewer.camera.flyTo({
+    destination: Cesium.Cartesian3.fromDegrees(79.0, 22.0, 2500000),
+    orientation: {
+      heading: 0.0,
+      pitch: Cesium.Math.toRadians(-55.0),
+      roll: 0.0
+    },
+    duration: 2
+  });
+}
+flyToIndia();
+
+// ======================================================
+// 2) SVG HELPERS
+// ======================================================
+function svgToDataUri(svg) {
+  return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+}
+
+function makeMainFishImage() {
+  return svgToDataUri(`
+    <svg xmlns="http://www.w3.org/2000/svg" width="150" height="90" viewBox="0 0 150 90">
+      <polygon points="14,45 0,28 0,62" fill="#0b2447"/>
+      <ellipse cx="56" cy="45" rx="36" ry="22" fill="#102c57"/>
+      <polygon points="88,45 132,18 132,72" fill="#163b72"/>
+      <polygon points="46,26 64,10 74,30" fill="#285a9a"/>
+      <circle cx="40" cy="39" r="4" fill="#dbeafe"/>
+    </svg>
+  `);
+}
+
+function makeCardFishImage(type) {
+  const svgMap = {
+    elder: `
+      <svg xmlns="http://www.w3.org/2000/svg" width="170" height="104" viewBox="0 0 170 104">
+        <polygon points="30,52 18,37 18,67" fill="#9ca3af"/>
+        <ellipse cx="66" cy="52" rx="31" ry="19" fill="#cbd5e1"/>
+        <polygon points="91,52 126,29 126,75" fill="#94a3b8"/>
+        <circle cx="53" cy="46" r="3.2" fill="#0f172a"/>
+        <path d="M47 64 C57 77, 77 77, 88 65" stroke="#ffffff" stroke-width="7" fill="none" stroke-linecap="round"/>
+        <path d="M58 18 L66 10 L74 18 L82 10 L90 18 L90 25 L58 25 Z" fill="#facc15" stroke="#ca8a04" stroke-width="2"/>
+        <circle cx="104" cy="48" r="10" fill="none" stroke="#0f172a" stroke-width="3"/>
+        <line x1="94" y1="55" x2="84" y2="64" stroke="#0f172a" stroke-width="3"/>
+        <line x1="61" y1="50" x2="94" y2="50" stroke="#0f172a" stroke-width="2"/>
+      </svg>
+    `,
+    vibrant: `
+      <svg xmlns="http://www.w3.org/2000/svg" width="170" height="104" viewBox="0 0 170 104">
+        <polygon points="30,52 18,37 18,67" fill="#ec4899"/>
+        <ellipse cx="66" cy="52" rx="31" ry="19" fill="#f59e0b"/>
+        <polygon points="91,52 126,29 126,75" fill="#8b5cf6"/>
+        <path d="M58 35 L70 52 L58 69" stroke="#22c55e" stroke-width="5" fill="none"/>
+        <circle cx="53" cy="46" r="3.2" fill="#0f172a"/>
+      </svg>
+    `,
+    book: `
+      <svg xmlns="http://www.w3.org/2000/svg" width="170" height="104" viewBox="0 0 170 104">
+        <polygon points="30,52 18,37 18,67" fill="#2563eb"/>
+        <ellipse cx="66" cy="52" rx="31" ry="19" fill="#60a5fa"/>
+        <polygon points="91,52 126,29 126,75" fill="#1d4ed8"/>
+        <circle cx="53" cy="46" r="3.2" fill="#0f172a"/>
+        <rect x="86" y="34" width="12" height="22" fill="#ffffff" stroke="#0f172a" stroke-width="2"/>
+        <rect x="96" y="36" width="12" height="22" fill="#f8fafc" stroke="#0f172a" stroke-width="2"/>
+        <rect x="106" y="38" width="12" height="22" fill="#e2e8f0" stroke="#0f172a" stroke-width="2"/>
+      </svg>
+    `,
+    injured: `
+      <svg xmlns="http://www.w3.org/2000/svg" width="170" height="104" viewBox="0 0 170 104">
+        <polygon points="30,52 18,37 18,67" fill="#7c2d12"/>
+        <ellipse cx="66" cy="52" rx="31" ry="19" fill="#fca5a5"/>
+        <polygon points="91,52 126,29 126,75" fill="#b91c1c"/>
+        <circle cx="47" cy="58" r="4" fill="#991b1b"/>
+        <circle cx="57" cy="36" r="3" fill="#7f1d1d"/>
+        <line x1="46" y1="45" x2="59" y2="45" stroke="#7f1d1d" stroke-width="3"/>
+        <circle cx="53" cy="46" r="3.2" fill="#0f172a"/>
+      </svg>
+    `
+  };
+  return svgToDataUri(svgMap[type]);
+}
+
+const splashParticleImage = svgToDataUri(`
+  <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="8" fill="#7dd3fc"/>
+  </svg>
+`);
+
+// ======================================================
+// 3) STATE DATA
+// ======================================================
+const stateData = {
+  "West Bengal": {
+    center: { lon: 87.85, lat: 23.60 },
+    boundaryUrl: "https://cdn.jsdelivr.net/gh/udit-001/india-maps-data@ef25ebc/geojson/states/west-bengal.geojson"
+  },
+  "Jharkhand": {
+    center: { lon: 85.50, lat: 23.60 },
+    boundaryUrl: "https://cdn.jsdelivr.net/gh/udit-001/india-maps-data@ef25ebc/geojson/states/jharkhand.geojson"
+  },
+  "Uttar Pradesh": {
+    center: { lon: 80.80, lat: 27.00 },
+    boundaryUrl: "https://cdn.jsdelivr.net/gh/udit-001/india-maps-data@ef25ebc/geojson/states/uttar-pradesh.geojson"
+  },
+  "Bihar": {
+    center: { lon: 85.30, lat: 25.80 },
+    boundaryUrl: "https://cdn.jsdelivr.net/gh/udit-001/india-maps-data@ef25ebc/geojson/states/bihar.geojson"
+  },
+  "Madhya Pradesh": {
+    center: { lon: 78.50, lat: 23.50 },
+    boundaryUrl: "https://cdn.jsdelivr.net/gh/udit-001/india-maps-data@ef25ebc/geojson/states/madhya-pradesh.geojson"
+  },
+  "Gujarat": {
+    center: { lon: 71.70, lat: 22.70 },
+    boundaryUrl: "https://cdn.jsdelivr.net/gh/udit-001/india-maps-data@ef25ebc/geojson/states/gujarat.geojson"
+  },
+  "Tamil Nadu": {
+    center: { lon: 78.70, lat: 11.10 },
+    boundaryUrl: "https://cdn.jsdelivr.net/gh/udit-001/india-maps-data@ef25ebc/geojson/states/tamil-nadu.geojson"
+  }
+};
+
+// ======================================================
+// 4) WATERBODIES CURRENTLY AVAILABLE
+// ======================================================
+const waterbodiesByState = {
+  "West Bengal": [
+    { name: "Ganges Canal", lon: 88.3400, lat: 22.4900, note: "provisional" },
+    { name: "Howrah Drainage Canal", lon: 88.280058, lat: 22.566161, note: "verified" },
+    { name: "Suri Canal", lon: 87.5270, lat: 23.9100, note: "provisional" },
+    { name: "Churni Canal", lon: 88.50233, lat: 23.13222, note: "verified" },
+    { name: "Bhagirathi Canal", lon: 87.92167, lat: 24.80222, note: "verified" }
+  ],
+  "Madhya Pradesh": [
+    { name: "Shahpura Lake", lon: 77.42639, lat: 23.20472, note: "verified" },
+    { name: "Motia Talab", lon: 77.39331, lat: 23.26528, note: "verified" },
+    { name: "Madagan Talab", lon: 77.77302, lat: 23.32522, note: "provisional" },
+    { name: "Mahendra Sagar Talab", lon: 78.83172, lat: 24.73279, note: "verified" },
+    { name: "Sirpur Lake", lon: 75.8682, lat: 22.7590, note: "provisional" }
+  ]
+};
+
+// ======================================================
+// 5) APP STATE
+// ======================================================
+let currentStateName = null;
+let currentWaterbody = null;
+
+// Ocean origin: south-west of India in the Arabian Sea / Indian Ocean
+let fishLocation = { lon: 70.5, lat: 6.5 };
+
+let fishIsMoving = false;
+const boundaryCache = {};
+const waterbodyEntityCache = {};
+
+// ======================================================
+// 6) MAIN FISH ENTITY
+// ======================================================
+const mainFish = viewer.entities.add({
+  name: "Main Fish",
+  position: Cesium.Cartesian3.fromDegrees(fishLocation.lon, fishLocation.lat, 70000),
+  billboard: {
+    image: makeMainFishImage(),
+    width: 92,
+    height: 56,
+    verticalOrigin: Cesium.VerticalOrigin.CENTER
+  },
+  label: {
+    text: "Fish",
+    font: "15px sans-serif",
+    showBackground: true,
+    backgroundColor: Cesium.Color.BLACK.withAlpha(0.65),
+    fillColor: Cesium.Color.WHITE,
+    pixelOffset: new Cesium.Cartesian2(0, -34)
+  }
+});
+
+// ======================================================
+// 7) STATE CENTER POINTS
+// ======================================================
+Object.entries(stateData).forEach(([stateName, data]) => {
+  viewer.entities.add({
+    name: stateName,
+    position: Cesium.Cartesian3.fromDegrees(data.center.lon, data.center.lat),
+    point: {
+      pixelSize: 16,
+      color: Cesium.Color.HOTPINK,
+      outlineColor: Cesium.Color.WHITE,
+      outlineWidth: 2
+    },
+    label: {
+      text: stateName,
+      font: "14px sans-serif",
+      showBackground: true,
+      backgroundColor: Cesium.Color.BLACK.withAlpha(0.6),
+      fillColor: Cesium.Color.WHITE,
+      pixelOffset: new Cesium.Cartesian2(0, -24)
+    },
+    properties: new Cesium.PropertyBag({
+      kind: "statePoint",
+      stateName: stateName
+    })
+  });
+});
+
+// ======================================================
+// 8) PANEL
+// ======================================================
+const panel = document.createElement("div");
+panel.style.position = "absolute";
+panel.style.top = "12px";
+panel.style.left = "12px";
+panel.style.zIndex = "999";
+panel.style.background = "rgba(18, 28, 45, 0.92)";
+panel.style.color = "white";
+panel.style.padding = "12px";
+panel.style.borderRadius = "12px";
+panel.style.fontFamily = "Arial, sans-serif";
+panel.style.width = "320px";
+
+panel.innerHTML = `
+  <h3 style="margin:0 0 10px 0;">India Fish Deep Map</h3>
+  <button id="indiaBtn" style="width:100%;margin-bottom:8px;padding:8px;border:none;border-radius:8px;cursor:pointer;">Back to India</button>
+  <button id="homeFishBtn" style="width:100%;margin-bottom:8px;padding:8px;border:none;border-radius:8px;cursor:pointer;">Send Fish Home</button>
+  <div id="status" style="font-size:12px;line-height:1.45;">
+    Click a state point. After the state opens, click a waterbody.
+  </div>
+`;
+document.body.appendChild(panel);
+const statusBox = document.getElementById("status");
+
+// ======================================================
+// 9) MODAL WITH ANIMATED FISH CARDS
+// ======================================================
+function buildModal() {
+  const style = document.createElement("style");
+  style.textContent = `
+    #storyModal {
+      position: absolute;
+      inset: 0;
+      z-index: 2000;
+      background: rgba(0,0,0,0.45);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      font-family: Arial, sans-serif;
+    }
+    #storyModal .modal-shell {
+      width: min(900px, 92vw);
+      background: #ffffff;
+      border-radius: 22px;
+      padding: 22px;
+      box-shadow: 0 18px 45px rgba(0,0,0,0.24);
+      color: #0f172a;
+      position: relative;
+    }
+    #storyModal .close-btn {
+      position:absolute;
+      right:16px;
+      top:14px;
+      border:none;
+      background:#e2e8f0;
+      border-radius:999px;
+      width:34px;
+      height:34px;
+      cursor:pointer;
+      font-size:18px;
+    }
+    #storyModal .grid {
+      display:grid;
+      grid-template-columns: repeat(2, minmax(240px, 1fr));
+      gap:16px;
+      margin-top: 16px;
+    }
+    #storyModal .fish-card {
+      border:1px solid #e2e8f0;
+      border-radius:18px;
+      background:#f8fafc;
+      padding:14px;
+      cursor:pointer;
+      text-align:left;
+      overflow:hidden;
+      position:relative;
+      min-height: 168px;
+      transition: transform 0.18s ease, box-shadow 0.18s ease;
+    }
+    #storyModal .fish-card:hover {
+      transform: translateY(-3px);
+      box-shadow: 0 10px 24px rgba(15,23,42,0.08);
+    }
+    #storyModal .fish-stage {
+      position:relative;
+      height:82px;
+      margin-bottom:10px;
+      overflow:hidden;
+      border-radius:14px;
+      background: linear-gradient(180deg, rgba(186,230,253,0.45), rgba(239,246,255,0.8));
+    }
+    #storyModal .fish-img {
+      position:absolute;
+      left:16px;
+      top:8px;
+      width:116px;
+      height:70px;
+      object-fit:contain;
+    }
+    #storyModal .title {
+      font-weight:700;
+      margin-bottom:6px;
+    }
+    #storyModal .desc {
+      font-size:13px;
+      color:#475569;
+      line-height:1.4;
+    }
+
+    @keyframes coughMove {
+      0%, 30%, 100% { transform: translateX(0); }
+      10% { transform: translateX(-4px); }
+      20% { transform: translateX(4px); }
+    }
+    @keyframes coughBubble {
+      0% { transform: translate(0,0) scale(0.5); opacity:0; }
+      20% { opacity:0.9; }
+      100% { transform: translate(38px,-18px) scale(1.4); opacity:0; }
+    }
+
+    @keyframes danceSway {
+      0%,100% { transform: rotate(-6deg) translateY(0); }
+      50% { transform: rotate(8deg) translateY(-3px); }
+    }
+    @keyframes musicFloat {
+      0% { transform: translateY(10px) scale(0.8); opacity:0; }
+      20% { opacity:1; }
+      100% { transform: translateY(-20px) scale(1.1); opacity:0; }
+    }
+
+    @keyframes readBob {
+      0%,100% { transform: translateY(0); }
+      50% { transform: translateY(-4px); }
+    }
+    @keyframes paperRustle {
+      0%,100% { transform: rotate(-2deg) translateY(0); }
+      50% { transform: rotate(4deg) translateY(-2px); }
+    }
+
+    @keyframes tremble {
+      0%,100% { transform: translateX(0); }
+      25% { transform: translateX(-3px); }
+      75% { transform: translateX(3px); }
+    }
+    @keyframes tearDrop {
+      0% { transform: translateY(0); opacity:0; }
+      15% { opacity:1; }
+      100% { transform: translateY(26px); opacity:0; }
+    }
+
+    .elder .fish-img { animation: coughMove 2.6s infinite; }
+    .elder .bubble {
+      position:absolute;
+      width:10px;
+      height:10px;
+      border-radius:999px;
+      background:#cbd5e1;
+      left:98px;
+      top:26px;
+      opacity:0;
+      animation: coughBubble 1.6s infinite;
+    }
+    .elder .bubble.b2 { animation-delay: 0.5s; width:8px; height:8px; top:32px; }
+
+    .vibrant .fish-img { animation: danceSway 1.2s infinite ease-in-out; }
+    .vibrant .note {
+      position:absolute;
+      right:22px;
+      top:28px;
+      font-size:18px;
+      color:#7c3aed;
+      opacity:0;
+      animation: musicFloat 1.6s infinite;
+    }
+    .vibrant .note.n2 { right:42px; top:42px; animation-delay:0.5s; color:#ec4899; }
+
+    .book .fish-img { animation: readBob 1.8s infinite ease-in-out; }
+    .book .papers {
+      position:absolute;
+      left:86px;
+      top:28px;
+      width:30px;
+      height:28px;
+      animation: paperRustle 1.5s infinite ease-in-out;
+    }
+    .book .papers span {
+      position:absolute;
+      width:16px;
+      height:20px;
+      background:#ffffff;
+      border:2px solid #0f172a;
+      border-radius:3px;
+    }
+    .book .papers .p1 { left:0; top:0; }
+    .book .papers .p2 { left:8px; top:3px; background:#f8fafc; }
+    .book .papers .p3 { left:16px; top:6px; background:#e2e8f0; }
+
+    .injured .fish-img { animation: tremble 0.5s infinite; }
+    .injured .tear {
+      position:absolute;
+      left:72px;
+      top:26px;
+      width:8px;
+      height:12px;
+      background:#60a5fa;
+      border-radius:999px 999px 999px 999px / 12px 12px 8px 8px;
+      opacity:0;
+      animation: tearDrop 1.8s infinite;
+    }
+    .injured .tear.t2 { left:82px; animation-delay:0.7s; }
+  `;
+  document.head.appendChild(style);
+
+  const overlay = document.createElement("div");
+  overlay.id = "storyModal";
+  overlay.innerHTML = `
+    <div class="modal-shell">
+      <button class="close-btn" id="closeStoryModal">×</button>
+      <h2 id="modalTitle" style="margin:0 0 8px 0;">Choose a fish</h2>
+      <p id="modalSubtitle" style="margin:0 0 8px 0; color:#475569;">
+        Pick one interpretation lens for this waterbody.
+      </p>
+      <div class="grid" id="fishChoices"></div>
+    </div>
+  `;
+  document.body.appendChild(overlay);
+
+  overlay.addEventListener("click", function (e) {
+    if (e.target === overlay) {
+      closeStoryModal();
+    }
+  });
+
+  document.getElementById("closeStoryModal").onclick = closeStoryModal;
+}
+buildModal();
+
+const fishRoleMeta = {
+  elder: {
+    title: "Old White-Bearded Fish",
+    short: "Historical memory, old stories, long change"
+  },
+  vibrant: {
+    title: "Fish with a Vibrant Dress",
+    short: "Culture, celebration, visual life, performance"
+  },
+  book: {
+    title: "Fish with Papers",
+    short: "Literature, archive, reports, notes, records"
+  },
+  injured: {
+    title: "Injured Fish with Bruises",
+    short: "Damage, pollution, conflict, ecological stress"
+  }
+};
+
+function cardAnimationMarkup(role) {
+  if (role === "elder") {
+    return `
+      <div class="fish-stage elder">
+        <img class="fish-img" src="${makeCardFishImage("elder")}" />
+        <span class="bubble"></span>
+        <span class="bubble b2"></span>
+      </div>
+    `;
+  }
+  if (role === "vibrant") {
+    return `
+      <div class="fish-stage vibrant">
+        <img class="fish-img" src="${makeCardFishImage("vibrant")}" />
+        <span class="note">♪</span>
+        <span class="note n2">♫</span>
+      </div>
+    `;
+  }
+  if (role === "book") {
+    return `
+      <div class="fish-stage book">
+        <img class="fish-img" src="${makeCardFishImage("book")}" />
+        <span class="papers">
+          <span class="p1"></span>
+          <span class="p2"></span>
+          <span class="p3"></span>
+        </span>
+      </div>
+    `;
+  }
+  return `
+    <div class="fish-stage injured">
+      <img class="fish-img" src="${makeCardFishImage("injured")}" />
+      <span class="tear"></span>
+      <span class="tear t2"></span>
+    </div>
+  `;
+}
+
+function openStoryModal(stateName, waterbody) {
+  currentStateName = stateName;
+  currentWaterbody = waterbody;
+  mainFish.show = false;
+
+  const overlay = document.getElementById("storyModal");
+  const title = document.getElementById("modalTitle");
+  const subtitle = document.getElementById("modalSubtitle");
+  const choices = document.getElementById("fishChoices");
+
+  title.textContent = waterbody.name;
+  subtitle.textContent = "Choose one animated fish to open the detail page for " + waterbody.name + ".";
+  choices.innerHTML = "";
+
+  ["elder", "vibrant", "book", "injured"].forEach((role) => {
+    const meta = fishRoleMeta[role];
+    const card = document.createElement("button");
+    card.className = "fish-card";
+    card.innerHTML = `
+      ${cardAnimationMarkup(role)}
+      <div class="title">${meta.title}</div>
+      <div class="desc">${meta.short}</div>
+    `;
+    card.onclick = function () {
+      openDetailPage(role, stateName, waterbody);
+    };
+    choices.appendChild(card);
+  });
+
+  overlay.style.display = "flex";
+}
+
+function closeStoryModal() {
+  const overlay = document.getElementById("storyModal");
+  overlay.style.display = "none";
+  mainFish.show = true;
+}
+
+window.addEventListener("keydown", function (e) {
+  if (e.key === "Escape") {
+    closeStoryModal();
+  }
+});
+
+// ======================================================
+// 10) SPLASH EFFECT
+// ======================================================
+function playSplashAt(lon, lat) {
+  const position = Cesium.Cartesian3.fromDegrees(lon, lat, 1200);
+  const ps = viewer.scene.primitives.add(
+    new Cesium.ParticleSystem({
+      image: splashParticleImage,
+      startColor: Cesium.Color.LIGHTSKYBLUE.withAlpha(0.95),
+      endColor: Cesium.Color.WHITE.withAlpha(0.0),
+      startScale: 1.0,
+      endScale: 3.8,
+      minimumSpeed: 1.0,
+      maximumSpeed: 5.5,
+      minimumParticleLife: 0.6,
+      maximumParticleLife: 1.2,
+      minimumImageSize: new Cesium.Cartesian2(8, 8),
+      maximumImageSize: new Cesium.Cartesian2(18, 18),
+      emissionRate: 0,
+      bursts: [new Cesium.ParticleBurst({ time: 0.0, minimum: 42, maximum: 65 })],
+      lifetime: 0.25,
+      loop: false,
+      modelMatrix: Cesium.Transforms.eastNorthUpToFixedFrame(position),
+      emitter: new Cesium.CircleEmitter(2500.0)
+    })
+  );
+
+  ps.complete.addEventListener(function () {
+    if (!ps.isDestroyed()) {
+      viewer.scene.primitives.remove(ps);
+    }
+  });
+}
+
+// ======================================================
+// 11) HELPERS
+// ======================================================
+function easeInOut(t) {
+  return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+}
+
+function animateMainFishTo(target, onComplete) {
+  fishIsMoving = true;
+
+  const startLon = fishLocation.lon;
+  const startLat = fishLocation.lat;
+  const endLon = target.lon;
+  const endLat = target.lat;
+
+  const durationMs = 3000;
+  const startTime = performance.now();
+
+  function step(now) {
+    const rawT = Math.min((now - startTime) / durationMs, 1);
+    const t = easeInOut(rawT);
+
+    const lon = Cesium.Math.lerp(startLon, endLon, t);
+    const lat = Cesium.Math.lerp(startLat, endLat, t);
+    const height = 70000 + 240000 * Math.sin(Math.PI * t);
+
+    mainFish.position = Cesium.Cartesian3.fromDegrees(lon, lat, height);
+
+    if (rawT < 1) {
+      requestAnimationFrame(step);
+    } else {
+      fishLocation = { lon: endLon, lat: endLat };
+      mainFish.position = Cesium.Cartesian3.fromDegrees(endLon, endLat, 70000);
+      fishIsMoving = false;
+      playSplashAt(endLon, endLat);
+      if (onComplete) onComplete();
+    }
+  }
+
+  requestAnimationFrame(step);
+}
+
+function hideAllBoundaries() {
+  Object.values(boundaryCache).forEach((ds) => {
+    ds.show = false;
+  });
+}
+
+function hideAllWaterbodies() {
+  Object.values(waterbodyEntityCache).forEach((arr) => {
+    arr.forEach((e) => (e.show = false));
+  });
+}
+
+function resetToIndiaView() {
+  currentStateName = null;
+  currentWaterbody = null;
+  closeStoryModal();
+  hideAllBoundaries();
+  hideAllWaterbodies();
+  flyToIndia();
+}
+
+async function showBoundaryForState(stateName) {
+  hideAllBoundaries();
+
+  if (!boundaryCache[stateName]) {
+    const ds = await Cesium.GeoJsonDataSource.load(stateData[stateName].boundaryUrl, {
+      stroke: Cesium.Color.YELLOW,
+      strokeWidth: 7,
+      fill: Cesium.Color.TRANSPARENT,
+      clampToGround: false
+    });
+
+    viewer.dataSources.add(ds);
+
+    ds.entities.values.forEach((entity) => {
+      if (entity.polygon) {
+        entity.polygon.material = Cesium.Color.TRANSPARENT;
+        entity.polygon.height = 0;
+        entity.polygon.outline = true;
+        entity.polygon.outlineColor = Cesium.Color.YELLOW;
+        entity.polygon.outlineWidth = 7;
+      }
+      if (entity.polyline) {
+        entity.polyline.width = 7;
+        entity.polyline.material = Cesium.Color.YELLOW;
+      }
+    });
+
+    boundaryCache[stateName] = ds;
+  }
+
+  boundaryCache[stateName].show = true;
+  return boundaryCache[stateName];
+}
+
+function ensureWaterbodyEntities(stateName) {
+  if (waterbodyEntityCache[stateName]) return;
+
+  const list = waterbodiesByState[stateName] || [];
+  waterbodyEntityCache[stateName] = list.map((wb) => {
+    return viewer.entities.add({
+      name: wb.name,
+      show: false,
+      position: Cesium.Cartesian3.fromDegrees(wb.lon, wb.lat),
+      point: {
+        pixelSize: 14,
+        color: Cesium.Color.DODGERBLUE,
+        outlineColor: Cesium.Color.WHITE,
+        outlineWidth: 2
+      },
+      label: {
+        text: wb.name,
+        font: "14px sans-serif",
+        showBackground: true,
+        backgroundColor: Cesium.Color.BLACK.withAlpha(0.65),
+        fillColor: Cesium.Color.WHITE,
+        pixelOffset: new Cesium.Cartesian2(0, -24)
+      },
+      properties: new Cesium.PropertyBag({
+        kind: "waterbody",
+        stateName: stateName,
+        waterbodyName: wb.name,
+        lon: wb.lon,
+        lat: wb.lat,
+        note: wb.note || ""
+      })
+    });
+  });
+}
+
+function showWaterbodiesForState(stateName) {
+  hideAllWaterbodies();
+  ensureWaterbodyEntities(stateName);
+
+  if (!waterbodyEntityCache[stateName] || waterbodyEntityCache[stateName].length === 0) {
+    statusBox.textContent = stateName + " opened. No waterbodies added yet for this state.";
+    return;
+  }
+
+  waterbodyEntityCache[stateName].forEach((e) => (e.show = true));
+  statusBox.textContent = stateName + " opened. Click a waterbody.";
+}
+
+function getWaterbodyRecord(stateName, waterbodyName) {
+  const list = waterbodiesByState[stateName] || [];
+  return list.find((x) => x.name === waterbodyName);
+}
+
+function openDetailPage(fishRole, stateName, waterbody) {
+  const roleMeta = {
+    elder: {
+      title: "Old White-Bearded Fish",
+      theme: "Historical Memory",
+      summary: "Use this page for oral history, old names, long-term change, settlement memory, and generational stories."
+    },
+    vibrant: {
+      title: "Fish with a Vibrant Dress",
+      theme: "Culture and Performance",
+      summary: "Use this page for rituals, festivals, songs, markets, public gathering, and visual culture."
+    },
+    book: {
+      title: "Fish with Papers",
+      theme: "Literature and Archives",
+      summary: "Use this page for poems, stories, reports, maps, newspapers, notes, and archival references."
+    },
+    injured: {
+      title: "Injured Fish with Bruises",
+      theme: "Threats and Damage",
+      summary: "Use this page for pollution, shrinkage, encroachment, drainage pressure, conflict, and ecological stress."
+    }
+  };
+
+  const meta = roleMeta[fishRole];
+  const html = `
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset="utf-8" />
+      <title>${meta.title} - ${waterbody.name}</title>
+      <style>
+        body {
+          font-family: Arial, sans-serif;
+          margin: 0;
+          padding: 24px;
+          background: #f8fafc;
+          color: #0f172a;
+        }
+        .card {
+          max-width: 860px;
+          margin: 0 auto;
+          background: white;
+          border-radius: 16px;
+          padding: 24px;
+          box-shadow: 0 10px 30px rgba(0,0,0,0.08);
+        }
+        h1 { margin-top: 0; }
+        .tag {
+          display: inline-block;
+          padding: 6px 10px;
+          border-radius: 999px;
+          background: #e2e8f0;
+          margin-right: 8px;
+          margin-bottom: 8px;
+          font-size: 13px;
+        }
+        .section {
+          margin-top: 22px;
+          padding-top: 14px;
+          border-top: 1px solid #e5e7eb;
+        }
+        p { line-height: 1.6; }
+      </style>
+    </head>
+    <body>
+      <div class="card">
+        <h1>${meta.title}</h1>
+        <div class="tag">${meta.theme}</div>
+        <div class="tag">${stateName}</div>
+        <div class="tag">${waterbody.name}</div>
+        <div class="tag">Lat: ${waterbody.lat}</div>
+        <div class="tag">Lon: ${waterbody.lon}</div>
+        <div class="tag">Coordinate note: ${waterbody.note || "none"}</div>
+
+        <div class="section">
+          <h2>Waterbody</h2>
+          <p><strong>${waterbody.name}</strong> in <strong>${stateName}</strong>.</p>
+          <p>This page opened from the animated dialog after choosing the <strong>${meta.title}</strong>.</p>
+        </div>
+
+        <div class="section">
+          <h2>Interpretive Lens</h2>
+          <p>${meta.summary}</p>
+        </div>
+
+        <div class="section">
+          <h2>Your Notes</h2>
+          <p>Replace this text with your field notes, oral testimony, archival evidence, cultural references, literary material, images, and links.</p>
+        </div>
+
+        <div class="section">
+          <h2>Suggested Metadata</h2>
+          <p>State, district, waterbody type, coordinates, timeline, memory fragments, cultural uses, literary references, threats, institutions, media, and bibliography.</p>
+        </div>
+      </div>
+    </body>
+    </html>
+  `;
+
+  const win = window.open("", "_blank");
+  if (!win) {
+    alert("Popup blocked. Please allow popups for Sandcastle.");
+    return;
+  }
+  win.document.open();
+  win.document.write(html);
+  win.document.close();
+}
+
+// ======================================================
+// 12) BUTTONS
+// ======================================================
+document.getElementById("indiaBtn").onclick = function () {
+  if (fishIsMoving) {
+    statusBox.textContent = "Please wait. The fish is moving.";
+    return;
+  }
+  resetToIndiaView();
+  statusBox.textContent = "Back to India.";
+};
+
+document.getElementById("homeFishBtn").onclick = function () {
+  if (fishIsMoving) {
+    statusBox.textContent = "Please wait. The fish is moving.";
+    return;
+  }
+
+  closeStoryModal();
+  statusBox.textContent = "Fish is swimming home...";
+
+  animateMainFishTo({ lon: 70.5, lat: 6.5 }, function () {
+    resetToIndiaView();
+    statusBox.textContent = "Fish is back home in the ocean.";
+  });
+};
+
+// ======================================================
+// 13) CLICK HANDLER
+// ======================================================
+const handler = new Cesium.ScreenSpaceEventHandler(viewer.canvas);
+
+handler.setInputAction(async function (click) {
+  const picked = viewer.scene.pick(click.position);
+
+  if (!Cesium.defined(picked) || !picked.id || !picked.id.properties) {
+    return;
+  }
+
+  const now = Cesium.JulianDate.now();
+  const kind = picked.id.properties.kind && picked.id.properties.kind.getValue(now);
+
+  if (kind === "statePoint") {
+    if (fishIsMoving) {
+      statusBox.textContent = "Please wait. The fish is already moving.";
+      return;
+    }
+
+    closeStoryModal();
+    const stateName = picked.id.properties.stateName.getValue(now);
+    const target = stateData[stateName].center;
+
+    viewer.selectedEntity = picked.id;
+    currentStateName = stateName;
+    currentWaterbody = null;
+    hideAllWaterbodies();
+
+    statusBox.textContent = "Fish is swimming to " + stateName + "...";
+
+    animateMainFishTo(target, async function () {
+      try {
+        statusBox.textContent = "Loading " + stateName + " boundary...";
+        const ds = await showBoundaryForState(stateName);
+
+        statusBox.textContent = "Opening " + stateName + "...";
+        const success = await viewer.flyTo(ds, {
+          offset: new Cesium.HeadingPitchRange(
+            0,
+            Cesium.Math.toRadians(-65),
+            0
+          )
+        });
+
+        if (!success) {
+          viewer.camera.flyTo({
+            destination: Cesium.Cartesian3.fromDegrees(target.lon, target.lat, 850000),
+            orientation: {
+              heading: 0.0,
+              pitch: Cesium.Math.toRadians(-70.0),
+              roll: 0.0
+            },
+            duration: 2
+          });
+        }
+
+        showWaterbodiesForState(stateName);
+      } catch (err) {
+        console.error(err);
+        statusBox.textContent = "Boundary load failed for " + stateName + ". Falling back to center zoom.";
+
+        viewer.camera.flyTo({
+          destination: Cesium.Cartesian3.fromDegrees(target.lon, target.lat, 850000),
+          orientation: {
+            heading: 0.0,
+            pitch: Cesium.Math.toRadians(-70.0),
+            roll: 0.0
+          },
+          duration: 2
+        });
+
+        showWaterbodiesForState(stateName);
+      }
+    });
+
+    return;
+  }
+
+  if (kind === "waterbody") {
+    const stateName = picked.id.properties.stateName.getValue(now);
+    const waterbodyName = picked.id.properties.waterbodyName.getValue(now);
+    const wb = getWaterbodyRecord(stateName, waterbodyName);
+
+    if (wb) {
+      viewer.selectedEntity = picked.id;
+      openStoryModal(stateName, wb);
+      statusBox.textContent = waterbodyName + " selected. Choose one animated fish in the dialog box.";
+    }
+    return;
+  }
+}, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+  </script>
+</body>
+</html>
